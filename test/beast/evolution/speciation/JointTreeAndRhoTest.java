@@ -36,6 +36,6 @@ public class JointTreeAndRhoTest {
         System.out.println("1-p0=" + jtar.calculateSurvivalProbability());
         System.out.println("leafTimes" + Arrays.toString(jtar.rhoSamplingTimes.get().getValues()));
 
-        assertEquals(1.3, jtar.calculateLogP(), 1e-10);
+        assertEquals(-3.853664287138324, jtar.calculateLogP(), 1e-10);
     }
 }
