@@ -6,13 +6,8 @@ import beast.base.evolution.tree.Node;
 import beast.base.evolution.tree.Tree;
 import beast.base.evolution.tree.TreeInterface;
 import beast.base.evolution.tree.TreeParser;
-import beast.base.inference.parameter.BooleanParameter;
 import beast.base.inference.parameter.IntegerParameter;
 import beast.base.inference.parameter.RealParameter;
-
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.List;
 
 /**
  * @author Marcus Overwater
@@ -64,8 +59,8 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
         super.initAndValidate();
     }
 
+    // Computes the conditioning probability S_n(t) = P(N_{t_1} >= n_1, ..., N_{t_k} >= n_k)
     public double calculateSurvivalProbability() {
-//        computes the probability that the total population dies out before the final sample time
         double[] ai = new double[totalIntervals];
         double[] bi = new double[totalIntervals];
         double[] P0 = new double[totalIntervals];
@@ -89,13 +84,48 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
                 bi[i] = Bi(birth[i], death[i], psi[i], 0.0, ai[i], P0[i + 1]);
             }
 
-            P0[0] = p0(birth[1], death[1], psi[1], ai[1], bi[1], times[1], 0);
-        double survivalProb;
-        survivalProb = 1 - P0[0];
-        if (survivalProb == 0.0){
+            P0[0] = p0(birth[0], death[0], psi[0], ai[0], bi[0], times[0], 0);
+
+        // Base term is P(N_{t_k} >= 1) = 1 - alpha(t_k), the extinction computed above.
+        double survivalProb = 1 - P0[0];
+
+        double beta = 0.0;
+        double prevTime = 0.0;
+        double removalProduct = 1.0;
+        for (int i = 0; i < totalIntervals; i++) {
+            double dt = times[i] - prevTime;
+            double aI = alphaInterval(birth[i], death[i], dt);
+            double bI = betaInterval(birth[i], death[i], dt);
+            beta = 1.0 - (1.0 - beta) * (1.0 - bI) / (1.0 - beta * aI);
+            if (i < totalIntervals - 1 && rho[i] > 0.0) {
+                double ri = (SAModel && r != null) ? r[i] : 0.0;
+                removalProduct *= 1.0 - ri * (1.0 - beta);
+            }
+            prevTime = times[i];
+        }
+        int nk = N[totalIntervals - 1]; // number of samples at the final (present) time
+        survivalProb *= Math.pow(beta, nk - 1) * removalProduct;
+
+        if (survivalProb <= 0.0 || !Double.isFinite(survivalProb)) {
             return Double.NEGATIVE_INFINITY;
         }
         return survivalProb;
+    }
+
+    // Birth-death single-interval extinction probability over elapsed time x with rates lam, mu.
+    private double alphaInterval(double lam, double mu, double x) {
+        double rDiff = lam - mu;
+        if (Math.abs(rDiff) < 1e-12) return lam * x / (1.0 + lam * x); // critical (lam == mu) limit
+        double e = Math.exp(rDiff * x);
+        return mu * (e - 1.0) / (lam * e - mu);
+    }
+
+    // Birth-death single-interval geometric-tail parameter over elapsed time x with rates lam, mu.
+    private double betaInterval(double lam, double mu, double x) {
+        double rDiff = lam - mu;
+        if (Math.abs(rDiff) < 1e-12) return lam * x / (1.0 + lam * x); // critical (lam == mu) limit
+        double e = Math.exp(rDiff * x);
+        return lam * (e - 1.0) / (lam * e - mu);
     }
 
     public double calculateJointTreeAndRho(TreeInterface tree) {
