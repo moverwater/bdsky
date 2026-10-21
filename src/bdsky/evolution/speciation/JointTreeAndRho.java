@@ -98,7 +98,7 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
             double bI = betaInterval(birth[i], death[i], dt);
             beta = 1.0 - (1.0 - beta) * (1.0 - bI) / (1.0 - beta * aI);
             if (i < totalIntervals - 1 && rho[i] > 0.0) {
-                double ri = (SAModel && r != null) ? r[i] : 0.0;
+                double ri = (SAModel && r != null) ? r[i] : 1.0;
                 removalProduct *= 1.0 - ri * (1.0 - beta);
             }
             prevTime = times[i];
@@ -134,8 +134,8 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
         for (double thisRho : m_rho.get().getDoubleValues()) { // adjusts for the joint density of the tree and rho
             logP = logP - Math.log(thisRho);
         }
-        if (SAModel)
-            logP = logP - Math.log(calculateSurvivalProbability()); // conditions on the total population size being at least one
+        
+        logP = logP - Math.log(calculateSurvivalProbability()); // conditions on the total population size being at least the extant number of samples
         return logP;
     }
 
