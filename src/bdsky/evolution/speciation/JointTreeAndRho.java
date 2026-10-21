@@ -77,10 +77,6 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
             for (int i = totalIntervals - 2; i >= 0; i--) {
                 P0[i + 1] = p0(birth[i + 1], death[i + 1], psi[i + 1], ai[i + 1], bi[i + 1], times[i + 1], times[i]);
 
-//                if (Math.abs(P0[i + 1] - 1) < 1e-10) {
-//                    return Double.NEGATIVE_INFINITY;
-//                }
-
                 bi[i] = Bi(birth[i], death[i], psi[i], 0.0, ai[i], P0[i + 1]);
             }
 
@@ -89,22 +85,23 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
         // Base term is P(N_{t_k} >= 1) = 1 - alpha(t_k), the extinction computed above.
         double survivalProb = 1 - P0[0];
 
-        double beta = 0.0;
+        double betaComp = 1.0; // 1 - beta, with beta initialised to 0
         double prevTime = 0.0;
         double removalProduct = 1.0;
         for (int i = 0; i < totalIntervals; i++) {
             double dt = times[i] - prevTime;
             double aI = alphaInterval(birth[i], death[i], dt);
             double bI = betaInterval(birth[i], death[i], dt);
-            beta = 1.0 - (1.0 - beta) * (1.0 - bI) / (1.0 - beta * aI);
+            // beta = 1 - (1-beta)(1-bI)/(1 - beta*aI); in complement form (beta = 1 - betaComp):
+            betaComp = betaComp * (1.0 - bI) / (1.0 - (1.0 - betaComp) * aI);
             if (i < totalIntervals - 1 && rho[i] > 0.0) {
                 double ri = (SAModel && r != null) ? r[i] : 1.0;
-                removalProduct *= 1.0 - ri * (1.0 - beta);
+                removalProduct *= 1.0 - ri * betaComp;
             }
             prevTime = times[i];
         }
         int nk = N[totalIntervals - 1]; // number of samples at the final (present) time
-        survivalProb *= Math.pow(beta, nk - 1) * removalProduct;
+        survivalProb *= Math.pow(1.0 - betaComp, nk - 1) * removalProduct;
 
         if (survivalProb <= 0.0 || !Double.isFinite(survivalProb)) {
             return Double.NEGATIVE_INFINITY;
@@ -113,19 +110,30 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
     }
 
     // Birth-death single-interval extinction probability over elapsed time x with rates lam, mu.
+    // numerator coefficient is mu (alpha); see intervalFactor for the shared, overflow-safe form.
     private double alphaInterval(double lam, double mu, double x) {
-        double rDiff = lam - mu;
-        if (Math.abs(rDiff) < 1e-12) return lam * x / (1.0 + lam * x); // critical (lam == mu) limit
-        double e = Math.exp(rDiff * x);
-        return mu * (e - 1.0) / (lam * e - mu);
+        return intervalFactor(mu, lam, mu, x);
     }
 
     // Birth-death single-interval geometric-tail parameter over elapsed time x with rates lam, mu.
+    // numerator coefficient is lam (beta); see intervalFactor for the shared, overflow-safe form.
     private double betaInterval(double lam, double mu, double x) {
+        return intervalFactor(lam, lam, mu, x);
+    }
+
+    // Shared evaluation of coeff*(e-1)/(lam*e-mu) with e = exp((lam-mu)*x).
+    // The exponent (lam-mu)*x can be large and positive, so e overflows to +Infinity and the
+    // naive ratio becomes Inf/Inf = NaN. We keep the exponent <= 0 by dividing through by e when
+    // lam > mu (equivalently using exp(-(lam-mu)*x)); the two branches are algebraically identical.
+    private double intervalFactor(double coeff, double lam, double mu, double x) {
         double rDiff = lam - mu;
         if (Math.abs(rDiff) < 1e-12) return lam * x / (1.0 + lam * x); // critical (lam == mu) limit
-        double e = Math.exp(rDiff * x);
-        return lam * (e - 1.0) / (lam * e - mu);
+        if (rDiff > 0.0) {
+            double em = Math.exp(-rDiff * x);          // in (0, 1], never overflows
+            return coeff * (1.0 - em) / (lam - mu * em);
+        }
+        double e = Math.exp(rDiff * x);                // in (0, 1], never overflows
+        return coeff * (e - 1.0) / (lam * e - mu);
     }
 
     public double calculateJointTreeAndRho(TreeInterface tree) {
