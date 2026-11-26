@@ -23,8 +23,14 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
     public Input<IntegerParameter> numberOfMonteCarloSamplesInput =
             new Input<>("numberOfMonteCarloSamples","The number of samples in the Monte Carlo estimate of the marginal likelihood if approximateMarginalLikelihoodInput is true, default 1000", (IntegerParameter) null);
 
+    public Input<Boolean> conditionOnAtLeastOneExtantInput =
+            new Input<>("conditionOnAtLeastOneExtant", "If true, condition only on at least one individual " +
+                    "being alive at the present, P(N_{t_k} >= 1), regardless of the number of extant tips. " +
+                    "If false (default), condition on N_{t_k} >= n_k, the number of samples at the present.", false);
+
     protected double mlVar;
     private Boolean approxMarginal;
+    private boolean conditionOnAtLeastOneExtant;
     private int numSamples;
     protected TreeInterface tree;
 
@@ -44,6 +50,7 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
         rhoSamplingTimes.setValue(leafTimeString.toString(),this);
 
         approxMarginal = approximateMarginalLikelihoodInput.get();
+        conditionOnAtLeastOneExtant = conditionOnAtLeastOneExtantInput.get();
 
         if (approxMarginal) {
             if (numberOfMonteCarloSamplesInput.get() != null) {
@@ -59,7 +66,8 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
         super.initAndValidate();
     }
 
-    // Computes the conditioning probability S_n(t) = P(N_{t_1} >= n_1, ..., N_{t_k} >= n_k)
+    // Computes the conditioning probability S_n(t) = P(N_{t_1} >= n_1, ..., N_{t_k} >= n_k).
+    // With conditionOnAtLeastOneExtant, n_k is replaced by 1, i.e. P(N_{t_1} >= n_1, ..., N_{t_k} >= 1).
     public double calculateSurvivalProbability() {
         double[] ai = new double[totalIntervals];
         double[] bi = new double[totalIntervals];
@@ -100,7 +108,9 @@ public class JointTreeAndRho extends BirthDeathSkylineModel {
             }
             prevTime = times[i];
         }
-        int nk = N[totalIntervals - 1]; // number of samples at the final (present) time
+        // number of individuals required at the final (present) time: the number of extant samples,
+        // or 1 when only conditioning on at least one extant individual
+        int nk = conditionOnAtLeastOneExtant ? 1 : N[totalIntervals - 1];
         survivalProb *= Math.pow(1.0 - betaComp, nk - 1) * removalProduct;
 
         if (survivalProb <= 0.0 || !Double.isFinite(survivalProb)) {
